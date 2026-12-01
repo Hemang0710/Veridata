@@ -9,6 +9,8 @@ dependencies = [
     "python-dotenv",
     "python-multipart",
     "duckdb",
+    "pyjwt[crypto]",
+    "supabase",
     "anthropic",
     "httpx",
     "sentry-sdk",

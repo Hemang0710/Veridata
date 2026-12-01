@@ -1,5 +1,6 @@
 import duckdb
 
+from app.chart import build_chart_spec
 from app.checks import (
     CONSISTENCY_COULD_NOT_CORROBORATE,
     CONSISTENCY_NOT_COMPARABLE,
@@ -132,6 +133,31 @@ def test_verify_unrunnable_alternate_is_medium_not_low():
     v = verify(con, "data", "how many rows?", "SELECT count(*) AS n FROM data", result, llm)
     assert v.confidence == "medium" and not v.abstained
     assert "judge" in [c.name for c in v.checks]
+
+
+def test_verify_multirow_groupby_does_not_abstain_and_is_chartable():
+    # The reported bug: a correct GROUP BY (several rows) abstained because the
+    # consistency check compared a single headline number across two queries —
+    # two different departments' averages. A multi-row result has no scalar to
+    # cross-check: it must not abstain, and its confidence must allow a chart.
+    con = _db()
+    sql = "SELECT dept, avg(id) AS avg_id FROM data GROUP BY dept ORDER BY dept"
+    result = run_query(con, sql)  # 2 rows: Eng, Sales
+    assert result.row_count > 1
+    # Alt query orders rows differently — the old headline compare would see
+    # mismatched first-row numbers and falsely abstain.
+    llm = MockLLM(
+        responses=[
+            "SELECT dept, avg(id) AS avg_id FROM data GROUP BY dept ORDER BY dept DESC",
+            "VERDICT: yes",
+        ]
+    )
+    v = verify(con, "data", "average id by dept", sql, result, llm)
+    assert not v.abstained
+    assert v.confidence in ("medium", "high")
+    assert "judge" in [c.name for c in v.checks]  # judge still runs as the trust signal
+    chart = build_chart_spec({"columns": result.columns, "rows": result.rows}, v.confidence)
+    assert chart is not None and chart.type == "bar"
 
 
 def test_verify_executor_error_abstains_without_any_model_call():

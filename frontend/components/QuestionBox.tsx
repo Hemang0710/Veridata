@@ -6,23 +6,29 @@ import { useState } from "react";
 import { ApiError, ask, type AskResponse } from "@/lib/api";
 
 export default function QuestionBox({
-  disabled,
+  datasetId,
   onAnswer,
 }: {
-  disabled: boolean;
+  datasetId: string | null;
   onAnswer: (res: AskResponse) => void;
 }) {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const disabled = !datasetId; // no dataset uploaded yet
+
   async function submit() {
     const q = question.trim();
     if (!q || loading) return;
+    if (!datasetId) {
+      setError("Upload a CSV first.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      onAnswer(await ask(q));
+      onAnswer(await ask(datasetId, q));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Request failed.");
     } finally {

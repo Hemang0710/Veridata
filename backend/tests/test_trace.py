@@ -39,7 +39,7 @@ def spans():
     return exporter
 
 
-def test_ask_emits_span_per_step_and_returns_trace_id(tmp_path, monkeypatch, spans):
+def test_ask_emits_span_per_step_and_returns_trace_id(tmp_path, monkeypatch, spans, fake_supa):
     monkeypatch.setenv("VERIDATA_RUN_RECORDS_DIR", str(tmp_path))
     app.dependency_overrides[get_llm] = lambda: MockLLM("SELECT count(*) AS n FROM data")
     app.dependency_overrides[get_verify_llm] = lambda: MockLLM(
@@ -49,8 +49,9 @@ def test_ask_emits_span_per_step_and_returns_trace_id(tmp_path, monkeypatch, spa
     try:
         with TestClient(app) as c:
             with open(SAMPLE, "rb") as f:
-                c.post("/upload", files={"file": ("sample.csv", f, "text/csv")})
-            resp = c.post("/ask", json={"question": "how many rows?"})
+                up = c.post("/upload", files={"file": ("sample.csv", f, "text/csv")})
+            dataset_id = up.json()["dataset_id"]
+            resp = c.post("/ask", json={"dataset_id": dataset_id, "question": "how many rows?"})
     finally:
         app.dependency_overrides.clear()
 

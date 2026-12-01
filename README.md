@@ -143,7 +143,7 @@ Environment variables (see `backend/.env.example` — placeholders, never commit
 | `SUPABASE_URL` | Supabase project URL |
 | `SUPABASE_ANON_KEY` | Supabase anon (public) key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (server-only — never expose to the browser) |
-| `SUPABASE_JWT_SECRET` | Secret used to verify Supabase access tokens (server-only) |
+| `SUPABASE_JWKS_URL` | JWKS endpoint whose public keys verify Supabase access tokens (server-only) |
 
 ### Frontend
 

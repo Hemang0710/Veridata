@@ -51,19 +51,22 @@ def check_result_shape(result: QueryResult) -> CheckResult:
     return CheckResult("result_shape", True, f"{result.row_count} row(s)")
 
 
-def _headline_number(result: QueryResult) -> float | None:
-    """First numeric cell of the first row, or None if the answer isn't numeric.
+def _scalar_number(result: QueryResult) -> float | None:
+    """The single headline number of a SCALAR result, or None.
 
-    Bools are ints in Python but are not a headline number, so they're skipped.
+    A scalar is one row carrying exactly one numeric value — e.g. `SELECT
+    avg(salary)`. A multi-row result (a GROUP BY) or a row holding several
+    numbers has no single headline to cross-check, so this returns None.
+    Bools are ints in Python but are not a measure, so they don't count.
     """
-    if not result.rows:
+    if result.row_count != 1:
         return None
-    for cell in result.rows[0]:
-        if isinstance(cell, bool):
-            continue
-        if isinstance(cell, (int, float)):
-            return float(cell)
-    return None
+    numbers = [
+        float(cell)
+        for cell in result.rows[0]
+        if isinstance(cell, (int, float)) and not isinstance(cell, bool)
+    ]
+    return numbers[0] if len(numbers) == 1 else None
 
 
 def check_consistency(
@@ -74,24 +77,34 @@ def check_consistency(
 ) -> CheckResult:
     """Compare the primary result's headline number against an alternate query's.
 
-    A mismatch beyond tolerance is a strong low-confidence signal. Two outcomes
-    are NOT failures and pass through to medium confidence: no numeric headline
-    (e.g. the answer is a name) is "not comparable"; an alt query that couldn't
-    be evaluated at all is "could not corroborate". Only a successful alt query
-    whose number disagrees is a real failure (low / abstain).
+    The headline comparison only applies to a SINGLE SCALAR result (one row, one
+    number). A mismatch beyond tolerance there is a strong low-confidence signal.
+    Everything else passes through to (at most) medium confidence, never an
+    abstain: a multi-row result (e.g. GROUP BY) has no single number to compare
+    and is "could not corroborate"; a non-numeric scalar (e.g. a name) is "not
+    comparable"; an alt query that couldn't be evaluated is "could not
+    corroborate". Only a scalar whose alt number disagrees is a real failure.
     """
     if alt_error:
-        return CheckResult(
-            "consistency", True, f"{CONSISTENCY_COULD_NOT_CORROBORATE}: {alt_error}"
-        )
+        return CheckResult("consistency", True, f"{CONSISTENCY_COULD_NOT_CORROBORATE}: {alt_error}")
     if alt is None:
         return CheckResult(
             "consistency",
             True,
             f"{CONSISTENCY_COULD_NOT_CORROBORATE}: no alternate query produced",
         )
-    a = _headline_number(primary)
-    b = _headline_number(alt)
+    if primary.row_count != 1:
+        # Multi-row (grouped) answer: comparing one row's number across two
+        # queries is invalid — different rows, different numbers. Don't compare,
+        # don't abstain; the judge remains the trust signal for this answer.
+        return CheckResult(
+            "consistency",
+            True,
+            f"{CONSISTENCY_COULD_NOT_CORROBORATE}: multi-row result "
+            f"({primary.row_count} rows), no single headline number",
+        )
+    a = _scalar_number(primary)
+    b = _scalar_number(alt)
     if a is None or b is None:
         return CheckResult("consistency", True, CONSISTENCY_NOT_COMPARABLE)
     if abs(a - b) <= tolerance:

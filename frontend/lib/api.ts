@@ -29,9 +29,30 @@ export interface Column {
 }
 
 export interface UploadResponse {
-  table: string;
+  dataset_id: string;
+  name: string;
   columns: Column[];
   row_count: number;
+}
+
+/** A saved dataset as returned by GET /datasets (newest first). */
+export interface Dataset {
+  id: string;
+  name: string;
+  columns: Column[];
+  row_count: number;
+  created_at: string;
+}
+
+/** A past question as returned by GET /history. `confidence` is the numeric
+ *  score stored in query_runs (1.0 high / 0.5 medium / 0.0 low), or null. */
+export interface HistoryItem {
+  id: string;
+  dataset_id: string | null;
+  question: string;
+  confidence: number | null;
+  abstained: boolean;
+  created_at: string;
 }
 
 /** The /ask answer is a result set, not a string. */
@@ -143,11 +164,22 @@ export function upload(file: File): Promise<UploadResponse> {
   return request<UploadResponse>("/upload", { method: "POST", body: form });
 }
 
-/** Ask a question over the uploaded dataset. */
-export function ask(question: string): Promise<AskResponse> {
+/** Ask a question over a specific uploaded dataset. */
+export function ask(datasetId: string, question: string): Promise<AskResponse> {
   return request<AskResponse>("/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ dataset_id: datasetId, question }),
   });
+}
+
+/** The current user's saved datasets, newest first. */
+export function listDatasets(): Promise<Dataset[]> {
+  return request<Dataset[]>("/datasets", { method: "GET" });
+}
+
+/** The current user's recent questions, optionally filtered to one dataset. */
+export function listHistory(datasetId?: string): Promise<HistoryItem[]> {
+  const qs = datasetId ? `?dataset_id=${encodeURIComponent(datasetId)}` : "";
+  return request<HistoryItem[]>(`/history${qs}`, { method: "GET" });
 }

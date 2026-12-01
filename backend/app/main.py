@@ -6,18 +6,22 @@ from dotenv import load_dotenv
 
 load_dotenv()  # before telemetry reads the environment
 
+import json  # noqa: E402
 import os  # noqa: E402
 import tempfile  # noqa: E402
+from uuid import uuid4  # noqa: E402
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from opentelemetry import trace  # noqa: E402
+from postgrest import APIError  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from .auth import get_current_user_id  # noqa: E402
 from .ingest import IngestResult, ingest_csv  # noqa: E402
 from .llm import LLM, build_llm  # noqa: E402
 from .pipeline import PipelineRejected, answer_question  # noqa: E402
+from .supa import bucket_name, supa  # noqa: E402
 from .telemetry import init_telemetry  # noqa: E402
 
 app = FastAPI(title="Veridata")
@@ -34,9 +38,8 @@ init_telemetry(app)
 
 tracer = trace.get_tracer("veridata")
 
-# ponytail: single current dataset held in process; add dataset IDs + a registry
-# when multi-upload or multi-user matters (out of scope for this slice).
-_dataset: IngestResult | None = None
+# The verifier reports confidence categorically; the query_runs column is numeric.
+_CONFIDENCE_SCORE = {"high": 1.0, "medium": 0.5, "low": 0.0}
 
 _llm: LLM | None = None
 _verify_llm: LLM | None = None
@@ -59,7 +62,19 @@ def get_verify_llm() -> LLM:
 
 
 class AskBody(BaseModel):
+    dataset_id: str
     question: str
+
+
+def _ingest_bytes(csv_bytes: bytes) -> IngestResult:
+    """Load CSV bytes into a fresh DuckDB connection via the existing ingest code."""
+    tmp = tempfile.NamedTemporaryFile(suffix=".csv", delete=False)
+    try:
+        tmp.write(csv_bytes)
+        tmp.close()
+        return ingest_csv(tmp.name)
+    finally:
+        os.unlink(tmp.name)
 
 
 def _current_trace_id() -> str:
@@ -90,21 +105,33 @@ async def upload(
     file: UploadFile = File(...),
     user_id: str = Depends(get_current_user_id),
 ):
-    """Load a CSV into DuckDB; return the detected columns and row count."""
-    global _dataset
-    suffix = os.path.splitext(file.filename or "")[1] or ".csv"
-    tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
-    try:
-        tmp.write(await file.read())
-        tmp.close()
-        _dataset = ingest_csv(tmp.name)  # table lives in memory after load
-    finally:
-        os.unlink(tmp.name)
-    return {
-        "table": _dataset.table,
-        "columns": [{"name": c.name, "type": c.type} for c in _dataset.columns],
-        "row_count": _dataset.row_count,
-    }
+    """Ingest a CSV, store it per-user in Supabase, and register the dataset."""
+    csv_bytes = await file.read()
+    ds = _ingest_bytes(csv_bytes)
+    columns = [{"name": c.name, "type": c.type} for c in ds.columns]
+
+    dataset_id = str(uuid4())
+    name = file.filename or f"{dataset_id}.csv"
+    storage_path = f"{user_id}/{dataset_id}.csv"
+
+    client = supa()
+    client.storage.from_(bucket_name()).upload(
+        storage_path,
+        csv_bytes,
+        {"content-type": "text/csv", "upsert": "true"},
+    )
+    client.table("datasets").insert(
+        {
+            "id": dataset_id,
+            "user_id": user_id,
+            "name": name,
+            "columns": columns,
+            "row_count": ds.row_count,
+            "storage_path": storage_path,
+        }
+    ).execute()
+
+    return {"dataset_id": dataset_id, "name": name, "columns": columns, "row_count": ds.row_count}
 
 
 @app.post("/ask")
@@ -114,17 +141,34 @@ def ask(
     llm: LLM = Depends(get_llm),
     verify_llm: LLM = Depends(get_verify_llm),
 ):
-    """Run the pipe over a question; return the answer, SQL, verification, and trace ID.
+    """Run the pipe over a user's saved dataset; persist the run and return the answer.
 
     A low-confidence / abstained answer is still a 200 with the reason — only the
     guard rejects (400). The judge is advisory, never a gate.
     """
-    if _dataset is None:
-        raise HTTPException(status_code=400, detail="Upload a CSV first.")
+    client = supa()
+    # Always scope by user_id: the service key bypasses RLS, so ownership is
+    # enforced here. .single() raises when no such row exists for this user.
     try:
-        result = answer_question(
-            _dataset.con, _dataset.table, body.question, llm, verify_llm=verify_llm
+        dataset = (
+            client.table("datasets")
+            .select("*")
+            .eq("id", body.dataset_id)
+            .eq("user_id", user_id)
+            .single()
+            .execute()
+            .data
         )
+    except APIError:
+        dataset = None
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    csv_bytes = client.storage.from_(bucket_name()).download(dataset["storage_path"])
+    ds = _ingest_bytes(csv_bytes)  # fresh connection per request
+
+    try:
+        result = answer_question(ds.con, ds.table, body.question, llm, verify_llm=verify_llm)
     except PipelineRejected as exc:
         raise HTTPException(
             status_code=400,
@@ -134,7 +178,23 @@ def ask(
                 "trace_id": exc.trace_id,
             },
         ) from exc
+
+    client.table("query_runs").insert(
+        {
+            "id": str(uuid4()),
+            "user_id": user_id,
+            "dataset_id": body.dataset_id,
+            "question": body.question,
+            "sql": result.sql,
+            # jsonb column; sanitize DuckDB types (Decimal, date) to JSON-safe values.
+            "answer": json.loads(json.dumps(result.answer, default=str)),
+            "confidence": _CONFIDENCE_SCORE.get(result.confidence),
+            "abstained": result.abstained,
+        }
+    ).execute()
+
     return {
+        "dataset_id": body.dataset_id,
         "answer": result.answer,
         "sql": result.sql,
         "confidence": result.confidence,
@@ -144,3 +204,34 @@ def ask(
         "chart": result.chart,
         "trace_id": result.trace_id,
     }
+
+
+@app.get("/datasets")
+def list_datasets(user_id: str = Depends(get_current_user_id)):
+    """The user's datasets, newest first. Scoped by user_id (service key bypasses RLS)."""
+    resp = (
+        supa()
+        .table("datasets")
+        .select("id,name,columns,row_count,created_at")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+    )
+    return resp.data or []
+
+
+@app.get("/history")
+def list_history(
+    user_id: str = Depends(get_current_user_id),
+    dataset_id: str | None = None,
+):
+    """The user's recent query runs, newest first; optionally filtered to one dataset."""
+    q = (
+        supa()
+        .table("query_runs")
+        .select("id,dataset_id,question,confidence,abstained,created_at")
+        .eq("user_id", user_id)
+    )
+    if dataset_id:
+        q = q.eq("dataset_id", dataset_id)
+    return q.order("created_at", desc=True).limit(50).execute().data or []

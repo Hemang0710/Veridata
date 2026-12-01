@@ -1,16 +1,18 @@
-// Verified chat UI (spec 004; auth added in spec 007 task 3). Holds the page
-// state — whether a CSV is loaded and the latest answer — and composes the
-// panels. The middleware already gates this route behind a session; here we
-// surface the logged-in user and a log-out control.
+// Verified chat UI (spec 004; auth + saved data in spec 007). Holds the page
+// state — the user's datasets, the selected one, and the latest answer — and
+// composes the panels. The middleware already gates this route behind a session;
+// here we surface the logged-in user and a log-out control.
 "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import AnswerCard from "@/components/AnswerCard";
+import DatasetList from "@/components/DatasetList";
+import HistoryPanel from "@/components/HistoryPanel";
 import QuestionBox from "@/components/QuestionBox";
 import UploadPanel from "@/components/UploadPanel";
-import type { AskResponse } from "@/lib/api";
+import { listDatasets, type AskResponse, type Dataset, type UploadResponse } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function Home() {
@@ -18,12 +20,38 @@ export default function Home() {
   const router = useRouter();
 
   const [email, setEmail] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [datasetId, setDatasetId] = useState<string | null>(null);
   const [answer, setAnswer] = useState<AskResponse | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
   }, [supabase]);
+
+  // Load the user's saved datasets so they can ask without re-uploading.
+  useEffect(() => {
+    void listDatasets()
+      .then(setDatasets)
+      .catch(() => setDatasets([]));
+  }, []);
+
+  function handleUploaded(res: UploadResponse) {
+    const ds: Dataset = {
+      id: res.dataset_id,
+      name: res.name,
+      columns: res.columns,
+      row_count: res.row_count,
+      created_at: new Date().toISOString(),
+    };
+    setDatasets((prev) => [ds, ...prev.filter((d) => d.id !== ds.id)]);
+    setDatasetId(ds.id); // auto-select the freshly uploaded dataset
+  }
+
+  function handleAnswer(res: AskResponse) {
+    setAnswer(res);
+    setHistoryRefresh((k) => k + 1); // a new run just landed — refresh history
+  }
 
   async function logout() {
     await supabase.auth.signOut();
@@ -46,9 +74,11 @@ export default function Home() {
           </button>
         </div>
       </header>
-      <UploadPanel onLoaded={() => setReady(true)} />
-      <QuestionBox disabled={!ready} onAnswer={setAnswer} />
+      <UploadPanel onUploaded={handleUploaded} />
+      <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
+      <QuestionBox datasetId={datasetId} onAnswer={handleAnswer} />
       {answer && <AnswerCard res={answer} />}
+      {datasetId && <HistoryPanel datasetId={datasetId} refreshKey={historyRefresh} />}
     </main>
   );
 }

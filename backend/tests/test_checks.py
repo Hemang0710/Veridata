@@ -61,6 +61,18 @@ def test_consistency_not_comparable_for_non_numeric_answer():
     assert r.detail == CONSISTENCY_NOT_COMPARABLE
 
 
+def test_consistency_multirow_is_could_not_corroborate_not_a_mismatch():
+    # The reported bug: a GROUP BY returns several rows, each a different number.
+    # Comparing one "headline" across two queries is invalid, so it must pass as
+    # "could not corroborate" (medium), NOT fail as a disagreement (abstain) —
+    # even when the two queries order their rows differently.
+    primary = _qr([("Eng", 73666.66), ("Sales", 96833.58)], columns=("dept", "avg_salary"))
+    alt = _qr([("Sales", 96833.58), ("Eng", 73666.66)], columns=("dept", "avg_salary"))
+    r = check_consistency(primary, alt, None)
+    assert r.passed
+    assert r.detail.startswith(CONSISTENCY_COULD_NOT_CORROBORATE)
+
+
 def test_consistency_ignores_bools_as_headline():
     # a leading bool must not count as the headline number
     r = check_consistency(

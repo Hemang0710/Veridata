@@ -10,13 +10,17 @@ import { setTokenProvider } from "@/lib/api";
 
 let client: ReturnType<typeof createBrowserClient> | undefined;
 
-/** The shared browser client. Reads the public Supabase URL + anon key from env. */
+/** The shared browser client. Reads the public Supabase URL + anon key from env.
+ *  Called lazily (never at import) so a build without these vars doesn't crash;
+ *  the real values are inlined at deploy build time and read at runtime. */
 export function getSupabaseBrowserClient() {
   if (!client) {
-    client = createBrowserClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    );
+    // Defensive read: `??` keeps createBrowserClient from seeing `undefined` if a
+    // build runs without the env vars (e.g. CI). The deployment build inlines the
+    // real values, so the browser still gets them at runtime.
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+    client = createBrowserClient(url, key);
     // Hand the access token to the API layer without coupling it to Supabase.
     setTokenProvider(async () => {
       const { data } = await client!.auth.getSession();

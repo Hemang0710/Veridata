@@ -4,6 +4,10 @@
 // here we surface the logged-in user and a log-out control.
 "use client";
 
+// Creates the Supabase browser client during render, so it must not be statically
+// prerendered at build time (where the env vars may be absent). Render on demand.
+export const dynamic = "force-dynamic";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 

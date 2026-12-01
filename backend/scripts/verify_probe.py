@@ -136,7 +136,8 @@ def _write_report(records: list[dict], provider: str, model: str, verify_model: 
     for r in records:
         lines.append(
             f"| {_cell(r['question'])} | {_cell(r['expected'])} | {_cell(r['confidence'])} "
-            f"| {_cell(r['abstained'])} | {_cell(r['reason'])} | {_cell(_checks_summary(r['checks']))} |"
+            f"| {_cell(r['abstained'])} | {_cell(r['reason'])} "
+            f"| {_cell(_checks_summary(r['checks']))} |"
         )
     lines.append("")
 
@@ -167,12 +168,8 @@ def _write_report(records: list[dict], provider: str, model: str, verify_model: 
 
     scored = [r for r in records if r["match"] is not None]
     matched = [r for r in scored if r["match"]]
-    names = ", ".join(
-        f"{r['question']} ({'match' if r['match'] else 'MISMATCH'})" for r in scored
-    )
-    lines.append(
-        f"**{len(matched)}/{len(scored)} probes matched their expectation.** {names}"
-    )
+    names = ", ".join(f"{r['question']} ({'match' if r['match'] else 'MISMATCH'})" for r in scored)
+    lines.append(f"**{len(matched)}/{len(scored)} probes matched their expectation.** {names}")
     lines.append("")
     OUT.write_text("\n".join(lines), encoding="utf-8")
 

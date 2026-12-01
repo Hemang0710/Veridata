@@ -27,7 +27,10 @@ load_dotenv()
 
 _needs_key = pytest.mark.skipif(
     not (os.getenv("LLM_API_KEY") or os.getenv("ANTHROPIC_API_KEY")),
-    reason="no LLM key configured (set LLM_API_KEY or ANTHROPIC_API_KEY); eval seed hits the real model",
+    reason=(
+        "no LLM key configured (set LLM_API_KEY or ANTHROPIC_API_KEY); "
+        "eval seed hits the real model"
+    ),
 )
 
 SAMPLE = Path(__file__).parent / "data" / "sample.csv"
@@ -69,7 +72,12 @@ def test_contains_matches_numbers_and_strings():
 def test_eval_seed_answers_are_correct(question, expected, tmp_path):
     con = ingest_csv(SAMPLE, con=duckdb.connect()).con
     result = answer_question(
-        con, "data", question, build_llm(), verify_llm=build_llm(verify=True), records_dir=tmp_path
+        con,
+        "data",
+        question,
+        build_llm(),
+        verify_llm=build_llm(verify=True),
+        records_dir=tmp_path,
     )
     assert _contains(result.answer, expected), (
         f"Q={question!r} expected {expected!r} not in {result.answer['rows']!r} "
@@ -88,7 +96,12 @@ def test_verification_lowers_wrong_answer_rate(tmp_path):
     baseline_wrong = verified_wrong = 0
     for question, expected in CASES:
         r = answer_question(
-            con, "data", question, build_llm(), verify_llm=build_llm(verify=True), records_dir=tmp_path
+            con,
+            "data",
+            question,
+            build_llm(),
+            verify_llm=build_llm(verify=True),
+            records_dir=tmp_path,
         )
         if not _contains(r.answer, expected):
             baseline_wrong += 1

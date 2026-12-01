@@ -3,6 +3,10 @@
 // once a session exists.
 "use client";
 
+// Creates the Supabase browser client during render, so it must not be statically
+// prerendered at build time (where the env vars may be absent). Render on demand.
+export const dynamic = "force-dynamic";
+
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 

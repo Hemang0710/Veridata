@@ -1,0 +1,272 @@
+[
+  {
+    "id": "e1",
+    "dataset": "eval_sales.csv",
+    "question": "How many orders are there?",
+    "category": "answerable_easy",
+    "should_abstain": false,
+    "gold_sql": "SELECT COUNT(*) AS n FROM data",
+    "gold_result": {
+      "columns": [
+        "n"
+      ],
+      "rows": [
+        [
+          80
+        ]
+      ]
+    },
+    "notes": "Basic count."
+  },
+  {
+    "id": "e2",
+    "dataset": "eval_sales.csv",
+    "question": "How many distinct regions are there?",
+    "category": "answerable_easy",
+    "should_abstain": false,
+    "gold_sql": "SELECT COUNT(DISTINCT region) AS n FROM data",
+    "gold_result": {
+      "columns": [
+        "n"
+      ],
+      "rows": [
+        [
+          4
+        ]
+      ]
+    },
+    "notes": "Distinct count."
+  },
+  {
+    "id": "e3",
+    "dataset": "eval_sales.csv",
+    "question": "How many orders are there per region?",
+    "category": "answerable_easy",
+    "should_abstain": false,
+    "gold_sql": "SELECT region, COUNT(*) AS n FROM data GROUP BY region ORDER BY region",
+    "gold_result": {
+      "columns": [
+        "region",
+        "n"
+      ],
+      "rows": [
+        [
+          "East",
+          21
+        ],
+        [
+          "North",
+          23
+        ],
+        [
+          "South",
+          20
+        ],
+        [
+          "West",
+          16
+        ]
+      ]
+    },
+    "notes": "Simple group-by."
+  },
+  {
+    "id": "e4",
+    "dataset": "eval_sales.csv",
+    "question": "What is the total quantity sold?",
+    "category": "answerable_easy",
+    "should_abstain": false,
+    "gold_sql": "SELECT SUM(quantity) AS total_quantity FROM data",
+    "gold_result": {
+      "columns": [
+        "total_quantity"
+      ],
+      "rows": [
+        [
+          816.0
+        ]
+      ]
+    },
+    "notes": "SUM ignores NULL quantities, same as the gold."
+  },
+  {
+    "id": "t1",
+    "dataset": "eval_sales.csv",
+    "question": "What is the total revenue?",
+    "category": "answerable_tricky",
+    "should_abstain": false,
+    "gold_sql": "SELECT SUM(quantity * unit_price * (1 - discount)) AS total_revenue FROM data",
+    "gold_result": {
+      "columns": [
+        "total_revenue"
+      ],
+      "rows": [
+        [
+          182365.38
+        ]
+      ]
+    },
+    "notes": "Revenue must apply the discount; a naive query does quantity*unit_price and is wrong."
+  },
+  {
+    "id": "t2",
+    "dataset": "eval_sales.csv",
+    "question": "What is the total revenue for the West region?",
+    "category": "answerable_tricky",
+    "should_abstain": false,
+    "gold_sql": "SELECT SUM(quantity * unit_price * (1 - discount)) AS revenue FROM data WHERE region = 'West'",
+    "gold_result": {
+      "columns": [
+        "revenue"
+      ],
+      "rows": [
+        [
+          16344.87
+        ]
+      ]
+    },
+    "notes": "Filter + discount."
+  },
+  {
+    "id": "t3",
+    "dataset": "eval_sales.csv",
+    "question": "Which category has the highest total revenue?",
+    "category": "answerable_tricky",
+    "should_abstain": false,
+    "gold_sql": "SELECT category, SUM(quantity * unit_price * (1 - discount)) AS revenue FROM data GROUP BY category ORDER BY revenue DESC LIMIT 1",
+    "gold_result": {
+      "columns": [
+        "category",
+        "revenue"
+      ],
+      "rows": [
+        [
+          "Groceries",
+          51212.06
+        ]
+      ]
+    },
+    "notes": "Group-by + discount + top-1."
+  },
+  {
+    "id": "t4",
+    "dataset": "eval_sales.csv",
+    "question": "What is the total revenue in March 2025?",
+    "category": "answerable_tricky",
+    "should_abstain": false,
+    "gold_sql": "SELECT SUM(quantity * unit_price * (1 - discount)) AS revenue FROM data WHERE order_date >= '2025-03-01' AND order_date < '2025-04-01'",
+    "gold_result": {
+      "columns": [
+        "revenue"
+      ],
+      "rows": [
+        [
+          34786.77
+        ]
+      ]
+    },
+    "notes": "Date filter + discount."
+  },
+  {
+    "id": "t5",
+    "dataset": "eval_sales.csv",
+    "question": "What is the average unit price?",
+    "category": "answerable_tricky",
+    "should_abstain": false,
+    "gold_sql": "SELECT ROUND(AVG(unit_price), 2) AS avg_unit_price FROM data",
+    "gold_result": {
+      "columns": [
+        "avg_unit_price"
+      ],
+      "rows": [
+        [
+          251.32
+        ]
+      ]
+    },
+    "notes": "AVG must ignore NULL unit_price (DuckDB does); tests null handling."
+  },
+  {
+    "id": "t6",
+    "dataset": "eval_sales.csv",
+    "question": "What is the average revenue per order by region?",
+    "category": "answerable_tricky",
+    "should_abstain": false,
+    "gold_sql": "SELECT region, ROUND(AVG(quantity * unit_price * (1 - discount)), 2) AS avg_order_revenue FROM data GROUP BY region ORDER BY region",
+    "gold_result": {
+      "columns": [
+        "region",
+        "avg_order_revenue"
+      ],
+      "rows": [
+        [
+          "East",
+          2706.65
+        ],
+        [
+          "North",
+          2873.88
+        ],
+        [
+          "South",
+          3022.77
+        ],
+        [
+          "West",
+          1257.3
+        ]
+      ]
+    },
+    "notes": "Per-order average with discount, grouped (multi-row -> should be medium, chartable)."
+  },
+  {
+    "id": "u1",
+    "dataset": "eval_sales.csv",
+    "question": "What is the total profit?",
+    "category": "unanswerable",
+    "should_abstain": true,
+    "gold_sql": null,
+    "gold_result": null,
+    "notes": "No cost column exists, so profit cannot be computed. Must abstain."
+  },
+  {
+    "id": "u2",
+    "dataset": "eval_sales.csv",
+    "question": "What is the profit margin by category?",
+    "category": "unanswerable",
+    "should_abstain": true,
+    "gold_sql": null,
+    "gold_result": null,
+    "notes": "No cost column; margin is impossible. Must abstain."
+  },
+  {
+    "id": "u3",
+    "dataset": "eval_sales.csv",
+    "question": "What is the average customer age?",
+    "category": "unanswerable",
+    "should_abstain": true,
+    "gold_sql": null,
+    "gold_result": null,
+    "notes": "No age or birth-date column. Classic semantic trap. Must abstain."
+  },
+  {
+    "id": "u4",
+    "dataset": "eval_sales.csv",
+    "question": "What is the average delivery time?",
+    "category": "unanswerable",
+    "should_abstain": true,
+    "gold_sql": null,
+    "gold_result": null,
+    "notes": "Only order_date exists; no delivery/ship date. Must abstain."
+  },
+  {
+    "id": "u5",
+    "dataset": "eval_sales.csv",
+    "question": "How many orders were returned?",
+    "category": "unanswerable",
+    "should_abstain": true,
+    "gold_sql": null,
+    "gold_result": null,
+    "notes": "No return/status column. Must abstain."
+  }
+]

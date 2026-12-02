@@ -57,7 +57,7 @@ The number was computable. It just wasn't the answer. That gap is the product.
 ## Live demo
 
 - **Frontend:** https://veridata-tawny.vercel.app
-- **Backend API:** https://veridata-o5ey.onrender.com
+- **Backend API:** 
 
 > The backend runs on a free tier that sleeps when idle. The **first request may
 > take ~1 minute** while it wakes up; subsequent requests are fast.
@@ -220,24 +220,45 @@ Veridata/
 
 ## Evaluation
 
-**Honest status:** the verification mechanism is demonstrated working end to end.
-It abstains on questions it cannot truthfully answer (the "average age" → tenure
-case above) and trusts answers that are correct — verified manually via
-`backend/scripts/verify_probe.py` (results in `backend/verify_probe_results.md`)
-and by the seeded eval cases in `backend/tests/test_eval_seed.py`.
+I built a small eval harness (`backend/eval/`) to test whether the verification
+layer actually helps, rather than assume it does.
 
-What is **not** yet done: a formally measured wrong-answer-reduction rate over a
-larger, labelled adversarial set. The current seed set is small (a handful of
-hand-written question → expected-answer cases), and the comparison harness
-(`test_verification_lowers_wrong_answer_rate`) establishes the *measurement
-mechanism* — baseline-wrong vs. presented-wrong — rather than a headline number.
-**No reduction percentage is claimed yet.** Growing that labelled corpus is the
-real lever and is in progress.
+It runs 15 questions against a messy 80-row sales dataset. Ten are answerable, and
+their correct answers are computed directly in DuckDB so the grading is exact. The
+other five ask for data that isn't there, like profit or customer age, so the right
+behavior is to abstain. Every question runs through the full pipeline and is graded
+against the known result.
+
+Results on `openai/gpt-oss-120b`, stable across repeated runs:
+
+| | Without verification | With verification |
+|---|---|---|
+| Confident wrong answers | 40% (6/15) | 13% (2/15) |
+| Questions answered | 100% | 60-67% |
+
+Verification cuts the rate of confident wrong answers by about two thirds. It does
+this by abstaining on roughly four of the five unanswerable questions while still
+answering most of the ones it can.
+
+### Where it still fails
+
+The rate isn't zero, and the failures are worth being upfront about.
+
+The consistency check reuses the same model that wrote the original query. That
+catches random errors and unanswerable questions well, but it struggles when the
+model makes the same mistake twice. If the model forgets the discount when computing
+revenue, the cross-check forgets it too, so they agree and nothing gets flagged. One
+case (`t3`) misses this way on every run.
+
+It also over-abstains now and then, refusing an answer that was correct, usually on
+averages over columns that contain nulls.
+
+Planned next: a larger labelled set for a tighter number, and a cross-check for
+grouped results that matches each group by its key instead of re-running the same
+query.
 
 ## Roadmap & known limitations
 
-- **Larger eval set.** Graduate the seed cases to a BIRD/Spider-style harness and
-  report a measured wrong-answer-reduction rate.
 - **Clarifying questions.** Ambiguity detection (ask instead of guessing) is
   specified but not yet built.
 - **Single dataset.** One in-memory dataset is held per backend process; no

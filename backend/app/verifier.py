@@ -20,6 +20,7 @@ from .checks import (
     CONSISTENCY_COULD_NOT_CORROBORATE,
     CONSISTENCY_NOT_COMPARABLE,
     CheckResult,
+    _scalar_number,
     check_consistency,
     check_result_shape,
     check_sql_executed,
@@ -34,6 +35,12 @@ from .sql_agent import generate_sql
 tracer = trace.get_tracer("veridata")
 
 MEDIUM_REASON = "answer is non-numeric, could not cross-check"
+
+# Max tries at generating a comparable cross-check query before giving up. The
+# model's alt-query generation is non-deterministic, so a trivial scalar flubs a
+# usable query only occasionally; a few retries make it reliable. See
+# _corroborating_alternate.
+_ALT_ATTEMPTS = 3
 
 
 @dataclass
@@ -77,6 +84,30 @@ def _run_alternate(
         return None, str(exc)
 
 
+def _corroborating_alternate(
+    con: duckdb.DuckDBPyConnection, table: str, question: str, llm: LLM, primary: QueryResult
+) -> tuple[QueryResult | None, str | None]:
+    """Generate the cross-check query, retrying a flubbed one up to _ALT_ATTEMPTS.
+
+    The model's alt-query generation is non-deterministic: for a trivial scalar
+    like COUNT(*) it usually returns a comparable number but sometimes flubs an
+    unrunnable or non-scalar query, randomly dropping confidence to medium. We
+    retry ONLY that flub. We stop the instant the alt yields a comparable number,
+    whether it agrees OR genuinely disagrees, so a real inconsistency is never
+    retried away — check_consistency still fails it and abstains. Retries apply
+    only when the primary is itself a single numeric scalar worth corroborating;
+    otherwise there is nothing to compare against, so one attempt.
+    """
+    attempts = _ALT_ATTEMPTS if _scalar_number(primary) is not None else 1
+    alt: QueryResult | None = None
+    alt_error: str | None = None
+    for _ in range(attempts):
+        alt, alt_error = _run_alternate(con, table, question, llm)
+        if alt is not None and _scalar_number(alt) is not None:
+            break
+    return alt, alt_error
+
+
 def _map(checks: list[CheckResult]) -> tuple[str, bool, str]:
     """Pure confidence mapping. See the table in spec 002 plan.md."""
     by_name = {c.name: c for c in checks}
@@ -116,7 +147,7 @@ def verify(
             shape = _run_check("result_shape", lambda: check_result_shape(result))
             checks.append(shape)
             if shape.passed:
-                alt, alt_error = _run_alternate(con, table, question, llm)
+                alt, alt_error = _corroborating_alternate(con, table, question, llm, result)
                 consistency = _run_check(
                     "consistency", lambda: check_consistency(result, alt, alt_error)
                 )

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import "./globals.css";
+
 // Render the whole app dynamically: every route is auth-gated and builds the
 // Supabase browser client during render, which needs env vars that are absent at
 // build time (e.g. CI). Route segment config is only honored in Server Components,
@@ -18,9 +20,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body style={{ fontFamily: "system-ui, sans-serif", margin: 0, padding: 24 }}>
-        {children}
-      </body>
+      <body className="min-h-screen font-sans">{children}</body>
     </html>
   );
 }

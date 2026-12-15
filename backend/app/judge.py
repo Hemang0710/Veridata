@@ -24,6 +24,9 @@ tracer = trace.get_tracer("veridata")
 
 _PREVIEW_ROWS = 10
 _VERDICT = re.compile(r"verdict:\s*(yes|no|unsure)\b", re.IGNORECASE)
+# Punctuation the model tends to leave between the verdict and its explanation
+# ("VERDICT: no — ...", "VERDICT: yes, ..."). Stripped so the reason reads plainly.
+_LEADING_PUNCT = re.compile(r"^[\s,.:;\-–—]+")
 
 
 def _result_preview(result: QueryResult) -> str:
@@ -50,21 +53,29 @@ def _build_prompt(question: str, sql: str, result: QueryResult) -> str:
 
 
 def _parse(text: str) -> tuple[str, str]:
-    """Lenient parse → (verdict, reason). Unparseable is treated as 'unsure' (fail-safe)."""
+    """Lenient parse → (verdict, reason). Unparseable is treated as 'unsure' (fail-safe).
+
+    The reason is a plain explanation: leading punctuation left between the verdict
+    token and the sentence (dashes, commas, colons) is stripped so nothing leaks
+    into the UI banner/checks list.
+    """
     m = _VERDICT.search(text)
     verdict = m.group(1).lower() if m else "unsure"
-    reason = (text[m.end() :].strip() if m else text.strip()) or "no reason given"
+    raw = text[m.end() :] if m else text
+    reason = _LEADING_PUNCT.sub("", raw.strip()).strip() or "no reason given"
     return verdict, reason
 
 
 def judge_answer(llm: LLM, question: str, sql: str, result: QueryResult) -> CheckResult:
     """Return a CheckResult(name='judge'); passed iff the judge verdict is 'yes'.
 
-    The verdict word is kept in the detail so the run record shows whether the
-    judge disagreed ('no') or was merely uncertain ('unsure').
+    `detail` is the plain explanation shown in the UI (banner + checks list). The
+    verdict word itself lives on the span attribute below (and in `passed`), so the
+    run record still distinguishes a 'no' from an 'unsure' without leaking the token
+    into the user-facing text.
     """
     with tracer.start_as_current_span("judge.check") as span:
         resp = llm.generate(_build_prompt(question, sql, result))
         verdict, reason = _parse(resp.text)
         span.set_attribute("veridata.judge.verdict", verdict)
-        return CheckResult(name="judge", passed=(verdict == "yes"), detail=f"{verdict}: {reason}")
+        return CheckResult(name="judge", passed=(verdict == "yes"), detail=reason)

@@ -64,25 +64,36 @@ export default function Home() {
   }
 
   return (
-    <main style={{ maxWidth: 820, margin: "0 auto", display: "grid", gap: 24 }}>
-      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <h1 style={{ margin: 0 }}>Veridata</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 14 }}>
-          {email && <span style={{ color: "#555" }}>{email}</span>}
-          <button
-            type="button"
-            onClick={() => void logout()}
-            style={{ padding: "6px 12px", fontSize: 14, borderRadius: 6, cursor: "pointer" }}
-          >
-            Log out
-          </button>
+    <>
+      <header className="border-b border-gray-200 bg-white/80 backdrop-blur dark:border-gray-800 dark:bg-gray-950/80">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-3">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight">Veridata</h1>
+            <p className="truncate text-sm text-gray-500 dark:text-gray-400">
+              An AI data analyst that verifies its own answers
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-sm">
+            {email && (
+              <span className="hidden text-gray-500 dark:text-gray-400 sm:inline">{email}</span>
+            )}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+            >
+              Log out
+            </button>
+          </div>
         </div>
       </header>
-      <UploadPanel onUploaded={handleUploaded} />
-      <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
-      <QuestionBox datasetId={datasetId} onAnswer={handleAnswer} />
-      {answer && <AnswerCard res={answer} />}
-      {datasetId && <HistoryPanel datasetId={datasetId} refreshKey={historyRefresh} />}
-    </main>
+      <main className="mx-auto grid max-w-3xl gap-6 px-4 py-8">
+        <UploadPanel onUploaded={handleUploaded} />
+        <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
+        <QuestionBox datasetId={datasetId} onAnswer={handleAnswer} />
+        {answer && <AnswerCard res={answer} />}
+        {datasetId && <HistoryPanel datasetId={datasetId} refreshKey={historyRefresh} />}
+      </main>
+    </>
   );
 }

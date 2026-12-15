@@ -14,12 +14,14 @@ export default function DatasetList({
   onSelect: (id: string) => void;
 }) {
   return (
-    <div style={{ border: "1px solid #e5e5e5", borderRadius: 8, padding: 20, display: "grid", gap: 10 }}>
-      <label style={{ fontWeight: 600 }}>Your datasets</label>
+    <div className="grid gap-3 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <label className="text-sm font-semibold">Your datasets</label>
       {datasets.length === 0 ? (
-        <p style={{ margin: 0, color: "#888" }}>No saved datasets yet — upload a CSV to start.</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          No saved datasets yet — upload a CSV to start.
+        </p>
       ) : (
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 6 }}>
+        <ul className="grid list-none gap-2 p-0">
           {datasets.map((d) => {
             const selected = d.id === selectedId;
             return (
@@ -27,24 +29,23 @@ export default function DatasetList({
                 <button
                   type="button"
                   onClick={() => onSelect(d.id)}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                    border: selected ? "1px solid #2563eb" : "1px solid #ddd",
-                    background: selected ? "#eff6ff" : "#fff",
-                  }}
+                  className={
+                    "flex w-full items-baseline justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors " +
+                    (selected
+                      ? "border-accent bg-accent/5 dark:bg-accent/10"
+                      : "border-gray-200 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:hover:border-gray-600 dark:hover:bg-gray-800")
+                  }
                 >
-                  <strong>{d.name}</strong>{" "}
-                  <span style={{ color: "#888", fontSize: 14 }}>— {d.row_count} rows</span>
+                  <span className="truncate font-medium">{d.name}</span>
+                  <span className="whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                    {d.row_count.toLocaleString()} rows
+                  </span>
                 </button>
                 {selected && (
-                  <ul style={{ margin: "6px 0 0 8px", paddingLeft: 14, fontSize: 13, color: "#777" }}>
+                  <ul className="mt-2 ml-2 grid list-none gap-0.5 border-l border-gray-200 pl-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
                     {d.columns.map((c) => (
                       <li key={c.name}>
-                        {c.name}: <span style={{ color: "#aaa" }}>{c.type}</span>
+                        {c.name}: <span className="text-gray-400 dark:text-gray-500">{c.type}</span>
                       </li>
                     ))}
                   </ul>

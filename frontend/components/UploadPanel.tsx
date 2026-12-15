@@ -23,8 +23,8 @@ export default function UploadPanel({ onUploaded }: { onUploaded: (res: UploadRe
   }
 
   return (
-    <div style={{ border: "1px solid #e5e5e5", borderRadius: 8, padding: 20, display: "grid", gap: 12 }}>
-      <label style={{ fontWeight: 600 }}>Upload a CSV</label>
+    <div className="grid gap-3 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <label className="text-sm font-semibold">Upload a CSV</label>
       <input
         type="file"
         accept=".csv,text/csv"
@@ -33,9 +33,14 @@ export default function UploadPanel({ onUploaded }: { onUploaded: (res: UploadRe
           const file = e.target.files?.[0];
           if (file) void handleFile(file);
         }}
+        className="block w-full text-sm text-gray-600 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-accent-hover disabled:opacity-60 dark:text-gray-300"
       />
-      {busy && <p style={{ margin: 0, color: "#888" }}>Uploading…</p>}
-      {error && <p style={{ margin: 0, color: "#991b1b" }}>{error}</p>}
+      {busy && <p className="text-sm text-gray-500 dark:text-gray-400">Uploading…</p>}
+      {error && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

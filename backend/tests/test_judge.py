@@ -12,13 +12,14 @@ def _judge(text):
 def test_yes_passes():
     r = _judge("VERDICT: yes, counts all rows as asked")
     assert r.passed
-    assert r.detail.startswith("yes:")
+    # detail is the plain explanation — no verdict token, no leading punctuation.
+    assert r.detail == "counts all rows as asked"
 
 
 def test_no_fails():
-    r = _judge("VERDICT: no, this counts departments not employees")
+    r = _judge("VERDICT: no — this counts departments not employees")
     assert not r.passed
-    assert r.detail.startswith("no:")
+    assert r.detail == "this counts departments not employees"
 
 
 def test_unsure_fails():
@@ -28,7 +29,7 @@ def test_unsure_fails():
 def test_unparseable_is_unsure():
     r = _judge("I think it's probably fine but who knows")
     assert not r.passed
-    assert r.detail.startswith("unsure:")
+    assert r.detail == "I think it's probably fine but who knows"
 
 
 def test_no_is_not_matched_inside_another_word():

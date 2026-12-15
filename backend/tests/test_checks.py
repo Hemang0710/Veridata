@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from app.checks import (
     CONSISTENCY_COULD_NOT_CORROBORATE,
     CONSISTENCY_NOT_COMPARABLE,
@@ -36,6 +38,22 @@ def test_result_shape_passes_on_normal_results():
 
 def test_consistency_matches_within_tolerance():
     assert check_consistency(_qr([(6,)]), _qr([(6.004,)]), None).passed
+
+
+def test_consistency_cross_checks_integer_scalar():
+    # A plain COUNT(*) returns an int, not a float. It must be treated as a
+    # headline number and cross-checked (→ can earn "high"), not fall through to
+    # "not comparable" / medium.
+    r = check_consistency(_qr([(12,)]), _qr([(12,)]), None)
+    assert r.passed
+    assert r.detail != CONSISTENCY_NOT_COMPARABLE and "match" in r.detail
+
+
+def test_consistency_cross_checks_decimal_scalar():
+    # DuckDB returns DECIMAL columns as Decimal; it must count as numeric too.
+    r = check_consistency(_qr([(Decimal("12"),)]), _qr([(12,)]), None)
+    assert r.passed
+    assert r.detail != CONSISTENCY_NOT_COMPARABLE and "match" in r.detail
 
 
 def test_consistency_fails_on_mismatch():

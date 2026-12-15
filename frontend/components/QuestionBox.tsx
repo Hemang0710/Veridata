@@ -37,8 +37,8 @@ export default function QuestionBox({
   }
 
   return (
-    <div style={{ display: "grid", gap: 8 }}>
-      <div style={{ display: "flex", gap: 8 }}>
+    <div className="grid gap-2">
+      <div className="flex gap-2">
         <input
           type="text"
           value={question}
@@ -48,18 +48,25 @@ export default function QuestionBox({
           onKeyDown={(e) => {
             if (e.key === "Enter") void submit();
           }}
-          style={{ flex: 1, padding: "8px 12px", fontSize: 15, border: "1px solid #ccc", borderRadius: 6 }}
+          className="flex-1 rounded-xl border border-gray-300 bg-white px-4 py-3 text-base shadow-sm outline-none transition-colors placeholder:text-gray-400 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:bg-gray-50 disabled:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:disabled:bg-gray-900/50"
         />
         <button
           type="button"
           onClick={() => void submit()}
           disabled={disabled || loading || !question.trim()}
-          style={{ padding: "8px 16px", fontSize: 15, borderRadius: 6, cursor: "pointer" }}
+          className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-3 font-medium text-white shadow-sm transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
+          {loading && (
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+          )}
           {loading ? "Asking…" : "Ask"}
         </button>
       </div>
-      {error && <p style={{ margin: 0, color: "#991b1b" }}>{error}</p>}
+      {error && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

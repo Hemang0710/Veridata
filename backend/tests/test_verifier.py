@@ -8,7 +8,7 @@ from app.checks import (
 )
 from app.executor import run_query
 from app.llm import MockLLM
-from app.verifier import MEDIUM_REASON, _map, verify
+from app.verifier import _ALT_ATTEMPTS, MEDIUM_REASON, _map, verify
 
 
 def _c(name, passed, detail="x"):
@@ -125,14 +125,32 @@ def test_verify_multistatement_alternate_is_sanitized_and_runs():
 
 def test_verify_unrunnable_alternate_is_medium_not_low():
     # Alt SQL is a valid single SELECT (passes the guard) but hits a missing
-    # table, so it errors at execution -> "could not corroborate" -> medium.
+    # table, so it errors at execution. That is a flub, so it is retried; when
+    # EVERY attempt fails it falls back to "could not corroborate" -> medium.
     # Must NOT abstain, and the judge still runs as the fallback trust signal.
     con = _db()
     result = run_query(con, "SELECT count(*) AS n FROM data")  # -> 3
-    llm = MockLLM(responses=["SELECT count(*) AS n FROM nope", "VERDICT: yes"])
+    llm = MockLLM(responses=["SELECT count(*) AS n FROM nope"] * _ALT_ATTEMPTS + ["VERDICT: yes"])
     v = verify(con, "data", "how many rows?", "SELECT count(*) AS n FROM data", result, llm)
     assert v.confidence == "medium" and not v.abstained
     assert "judge" in [c.name for c in v.checks]
+
+
+def test_verify_retries_flubbed_alternate_then_corroborates_high():
+    # The alt query is non-deterministic: the first attempt flubs (unrunnable SQL
+    # -> "could not corroborate"), but a retry produces a comparable number that
+    # matches -> high. Without the retry this scalar would randomly land on medium.
+    con = _db()
+    result = run_query(con, "SELECT count(*) AS n FROM data")  # -> 3
+    llm = MockLLM(
+        responses=[
+            "SELECT count(*) AS n FROM nope",  # attempt 1: errors at execution
+            "SELECT count(id) AS n FROM data",  # attempt 2: runs, == 3, matches
+            "VERDICT: yes",
+        ]
+    )
+    v = verify(con, "data", "how many rows?", "SELECT count(*) AS n FROM data", result, llm)
+    assert v.confidence == "high" and not v.abstained
 
 
 def test_verify_multirow_groupby_does_not_abstain_and_is_chartable():

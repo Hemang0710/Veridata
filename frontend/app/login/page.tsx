@@ -54,13 +54,18 @@ export default function LoginPage() {
   }
 
   return (
-    <main style={{ maxWidth: 360, margin: "64px auto", display: "grid", gap: 20 }}>
-      <h1 style={{ margin: 0 }}>Veridata</h1>
-      <p style={{ margin: 0, color: "#555" }}>
-        {mode === "login" ? "Log in to your account." : "Create an account."}
-      </p>
+    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-4 py-16">
+      <div className="grid gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Veridata</h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          {mode === "login" ? "Log in to your account." : "Create an account."}
+        </p>
+      </div>
 
-      <form onSubmit={(e) => void submit(e)} style={{ display: "grid", gap: 12 }}>
+      <form
+        onSubmit={(e) => void submit(e)}
+        className="grid gap-3 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900"
+      >
         <input
           type="email"
           required
@@ -68,7 +73,7 @@ export default function LoginPage() {
           placeholder="you@example.com"
           autoComplete="email"
           onChange={(e) => setEmail(e.target.value)}
-          style={{ padding: "8px 12px", fontSize: 15, border: "1px solid #ccc", borderRadius: 6 }}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition-colors placeholder:text-gray-400 focus:border-accent focus:ring-2 focus:ring-accent/20 dark:border-gray-700 dark:bg-gray-900"
         />
         <input
           type="password"
@@ -78,19 +83,27 @@ export default function LoginPage() {
           placeholder="Password"
           autoComplete={mode === "login" ? "current-password" : "new-password"}
           onChange={(e) => setPassword(e.target.value)}
-          style={{ padding: "8px 12px", fontSize: 15, border: "1px solid #ccc", borderRadius: 6 }}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition-colors placeholder:text-gray-400 focus:border-accent focus:ring-2 focus:ring-accent/20 dark:border-gray-700 dark:bg-gray-900"
         />
         <button
           type="submit"
           disabled={busy}
-          style={{ padding: "8px 16px", fontSize: 15, borderRadius: 6, cursor: "pointer" }}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
         >
           {busy ? "…" : mode === "login" ? "Log in" : "Sign up"}
         </button>
-      </form>
 
-      {error && <p style={{ margin: 0, color: "#991b1b" }}>{error}</p>}
-      {notice && <p style={{ margin: 0, color: "#166534" }}>{notice}</p>}
+        {error && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-950/40 dark:text-green-300">
+            {notice}
+          </p>
+        )}
+      </form>
 
       <button
         type="button"
@@ -99,15 +112,7 @@ export default function LoginPage() {
           setError(null);
           setNotice(null);
         }}
-        style={{
-          background: "none",
-          border: "none",
-          color: "#2563eb",
-          cursor: "pointer",
-          padding: 0,
-          fontSize: 14,
-          justifySelf: "start",
-        }}
+        className="justify-self-start text-sm font-medium text-accent hover:text-accent-hover"
       >
         {mode === "login" ? "Need an account? Sign up" : "Have an account? Log in"}
       </button>

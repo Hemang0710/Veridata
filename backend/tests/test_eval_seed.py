@@ -67,6 +67,7 @@ def test_contains_matches_numbers_and_strings():
     assert not _contains({"rows": [("Bob",)]}, "Carol")
 
 
+@pytest.mark.live
 @_needs_key
 @pytest.mark.parametrize("question,expected", CASES)
 def test_eval_seed_answers_are_correct(question, expected, tmp_path):
@@ -85,6 +86,7 @@ def test_eval_seed_answers_are_correct(question, expected, tmp_path):
     )
 
 
+@pytest.mark.live
 @_needs_key
 def test_verification_lowers_wrong_answer_rate(tmp_path):
     """Measure the verification layer's effect: wrong answers that are *presented*

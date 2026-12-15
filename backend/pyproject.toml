@@ -31,6 +31,8 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+addopts = "-m 'not live'"
+markers = ["live: hits the real LLM API (needs a key); deselected by default, run with -m live"]
 
 [tool.ruff]
 line-length = 100

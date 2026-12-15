@@ -10,6 +10,7 @@ the verifier and passed in here — these functions never call a model themselve
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from .executor import QueryResult
 
@@ -55,16 +56,18 @@ def _scalar_number(result: QueryResult) -> float | None:
     """The single headline number of a SCALAR result, or None.
 
     A scalar is one row carrying exactly one numeric value — e.g. `SELECT
-    avg(salary)`. A multi-row result (a GROUP BY) or a row holding several
-    numbers has no single headline to cross-check, so this returns None.
-    Bools are ints in Python but are not a measure, so they don't count.
+    avg(salary)` or `COUNT(*)`. A multi-row result (a GROUP BY) or a row holding
+    several numbers has no single headline to cross-check, so this returns None.
+    Numeric covers int, float, and Decimal (DuckDB returns BIGINT as int, DOUBLE
+    as float, DECIMAL as Decimal). Bools are ints in Python but are not a measure,
+    so they don't count.
     """
     if result.row_count != 1:
         return None
     numbers = [
         float(cell)
         for cell in result.rows[0]
-        if isinstance(cell, (int, float)) and not isinstance(cell, bool)
+        if isinstance(cell, (int, float, Decimal)) and not isinstance(cell, bool)
     ]
     return numbers[0] if len(numbers) == 1 else None
 

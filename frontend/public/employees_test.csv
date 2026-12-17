@@ -1,0 +1,13 @@
+employee_id,name,department,salary,hire_date,region
+1,Alice Chen,Engineering,98000,2021-03-15,West
+2,Bob Martinez,Engineering,87500,2020-07-01,West
+3,Carol Okafor,Engineering,105000.75,2019-01-20,East
+4,David Kim,Sales,72000,2022-05-10,East
+5,Eve Johnson,Sales,81000,2021-11-30,Central
+6,Frank Weber,Sales,68000,2023-02-14,West
+7,Grace Liu,Marketing,76000,2020-09-05,Central
+8,Hassan Ali,Marketing,79500,2022-08-22,East
+9,Irene Costa,Marketing,,2023-06-01,West
+10,Jack Brown,Support,54000,2021-04-18,Central
+11,Karen Singh,Support,57500,2020-12-03,East
+12,Leo Novak,Support,52000,2023-10-11,West

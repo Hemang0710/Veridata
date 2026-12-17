@@ -8,11 +8,17 @@ import { ApiError, ask, type AskResponse } from "@/lib/api";
 export default function QuestionBox({
   datasetId,
   onAnswer,
+  suggestions = [],
+  initialQuestion = "",
 }: {
   datasetId: string | null;
   onAnswer: (res: AskResponse) => void;
+  // Clickable chips that fill the box; `initialQuestion` pre-fills it. The parent
+  // remounts this component per dataset (key), so these apply as fresh state.
+  suggestions?: string[];
+  initialQuestion?: string;
 }) {
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(initialQuestion);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +68,21 @@ export default function QuestionBox({
           {loading ? "Asking…" : "Ask"}
         </button>
       </div>
+      {suggestions.length > 0 && !disabled && (
+        <div className="flex flex-wrap gap-2">
+          {suggestions.map((s) => (
+            <button
+              key={s}
+              type="button"
+              disabled={loading}
+              onClick={() => setQuestion(s)}
+              className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-600 transition-colors hover:border-accent hover:text-accent disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
       {error && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
           {error}

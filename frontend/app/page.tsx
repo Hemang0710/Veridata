@@ -16,31 +16,75 @@ import DatasetList from "@/components/DatasetList";
 import HistoryPanel from "@/components/HistoryPanel";
 import QuestionBox from "@/components/QuestionBox";
 import UploadPanel from "@/components/UploadPanel";
-import { listDatasets, type AskResponse, type Dataset, type UploadResponse } from "@/lib/api";
+import {
+  listDatasets,
+  upload,
+  type AskResponse,
+  type Dataset,
+  type UploadResponse,
+} from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+// Demo (anonymous) experience. The salary question is pre-filled so a first-time
+// visitor is one click from a verified chart; the age question has no matching
+// column and is meant to abstain — a live demo of the trust layer.
+const DEMO_SUGGESTIONS = [
+  "How many employees are there?",
+  "What is the average salary by department?",
+  "What is the average age?",
+];
+const DEMO_PREFILL = "What is the average salary by department?";
 
 export default function Home() {
   const supabase = getSupabaseBrowserClient();
   const router = useRouter();
 
   const [email, setEmail] = useState<string | null>(null);
+  const [isAnonymous, setIsAnonymous] = useState(false);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [datasetId, setDatasetId] = useState<string | null>(null);
+  const [demoDatasetId, setDemoDatasetId] = useState<string | null>(null);
   const [answer, setAnswer] = useState<AskResponse | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  // Gate the panels until we know the user + datasets (and finish any demo
+  // auto-load), so the UI doesn't flash an empty uploader before the demo lands.
+  const [booting, setBooting] = useState(true);
 
+  // Bootstrap: resolve the user and their datasets together, then — for a fresh
+  // anonymous (demo) visitor with nothing uploaded — auto-load the bundled CSV.
   useEffect(() => {
-    void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
+    let cancelled = false;
+    void (async () => {
+      const [{ data: userData }, existing] = await Promise.all([
+        supabase.auth.getUser(),
+        listDatasets().catch(() => [] as Dataset[]),
+      ]);
+      if (cancelled) return;
+      const anon = userData.user?.is_anonymous === true;
+      setEmail(userData.user?.email ?? null);
+      setIsAnonymous(anon);
+      setDatasets(existing);
+
+      if (anon && existing.length === 0) {
+        try {
+          const res = await fetch("/sample.csv");
+          const file = new File([await res.blob()], "sample.csv", { type: "text/csv" });
+          const uploaded = await upload(file);
+          if (cancelled) return;
+          addAndSelect(uploaded);
+          setDemoDatasetId(uploaded.dataset_id);
+        } catch {
+          // Demo load failed — fall through to the normal (empty) UI.
+        }
+      }
+      if (!cancelled) setBooting(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [supabase]);
 
-  // Load the user's saved datasets so they can ask without re-uploading.
-  useEffect(() => {
-    void listDatasets()
-      .then(setDatasets)
-      .catch(() => setDatasets([]));
-  }, []);
-
-  function handleUploaded(res: UploadResponse) {
+  function addAndSelect(res: UploadResponse) {
     const ds: Dataset = {
       id: res.dataset_id,
       name: res.name,
@@ -63,6 +107,9 @@ export default function Home() {
     router.refresh();
   }
 
+  // Only offer the demo prompts when the demo dataset is the one selected.
+  const demoActive = datasetId !== null && datasetId === demoDatasetId;
+
   return (
     <>
       <header className="border-b border-gray-200 bg-white/80 backdrop-blur dark:border-gray-800 dark:bg-gray-950/80">
@@ -74,6 +121,11 @@ export default function Home() {
             </p>
           </div>
           <div className="flex items-center gap-3 text-sm">
+            {isAnonymous && (
+              <span className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">
+                Demo mode
+              </span>
+            )}
             {email && (
               <span className="hidden text-gray-500 dark:text-gray-400 sm:inline">{email}</span>
             )}
@@ -88,11 +140,26 @@ export default function Home() {
         </div>
       </header>
       <main className="mx-auto grid max-w-3xl gap-6 px-4 py-8">
-        <UploadPanel onUploaded={handleUploaded} />
-        <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
-        <QuestionBox datasetId={datasetId} onAnswer={handleAnswer} />
-        {answer && <AnswerCard res={answer} />}
-        {datasetId && <HistoryPanel datasetId={datasetId} refreshKey={historyRefresh} />}
+        {booting ? (
+          <div className="flex items-center justify-center gap-3 py-16 text-sm text-gray-500 dark:text-gray-400">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-accent" />
+            {isAnonymous ? "Loading the demo…" : "Loading…"}
+          </div>
+        ) : (
+          <>
+            <UploadPanel onUploaded={addAndSelect} />
+            <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
+            <QuestionBox
+              key={datasetId ?? "none"}
+              datasetId={datasetId}
+              onAnswer={handleAnswer}
+              suggestions={demoActive ? DEMO_SUGGESTIONS : []}
+              initialQuestion={demoActive ? DEMO_PREFILL : ""}
+            />
+            {answer && <AnswerCard res={answer} />}
+            {datasetId && <HistoryPanel datasetId={datasetId} refreshKey={historyRefresh} />}
+          </>
+        )}
       </main>
     </>
   );

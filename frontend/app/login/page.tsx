@@ -53,6 +53,29 @@ export default function LoginPage() {
     router.refresh();
   }
 
+  // One-click demo: anonymous sign-in (no signup). RLS already scopes data to
+  // the anonymous user, so the app works exactly as a real account would.
+  async function tryDemo() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+
+    const { error } = await supabase.auth.signInAnonymously();
+    setBusy(false);
+
+    if (error) {
+      setError(
+        /disabled|not enabled/i.test(error.message)
+          ? "The demo is currently unavailable (anonymous sign-ins are disabled). Please create an account."
+          : error.message,
+      );
+      return;
+    }
+    router.push("/");
+    router.refresh();
+  }
+
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-4 py-16">
       <div className="grid gap-1">
@@ -104,6 +127,25 @@ export default function LoginPage() {
           </p>
         )}
       </form>
+
+      <div className="grid gap-3">
+        <div className="flex items-center gap-3 text-xs text-gray-400">
+          <span className="h-px flex-1 bg-gray-200 dark:bg-gray-800" />
+          or
+          <span className="h-px flex-1 bg-gray-200 dark:bg-gray-800" />
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void tryDemo()}
+          className="rounded-lg border-2 border-accent px-4 py-2.5 text-sm font-semibold text-accent transition-colors hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy ? "…" : "Try the demo — no signup"}
+        </button>
+        <p className="text-center text-xs text-gray-500 dark:text-gray-400">
+          Loads a sample dataset so you can ask a verified question right away.
+        </p>
+      </div>
 
       <button
         type="button"

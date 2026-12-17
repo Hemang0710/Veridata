@@ -35,6 +35,13 @@ const DEMO_SUGGESTIONS = [
 ];
 const DEMO_PREFILL = "What is the average salary by department?";
 
+// Guard the auto-loader against an HTML error page masquerading as the sample:
+// a real CSV's first non-empty line has a comma and doesn't open an HTML tag.
+function looksLikeCsv(text: string): boolean {
+  const firstLine = text.trimStart().split("\n", 1)[0] ?? "";
+  return firstLine.length > 0 && !firstLine.startsWith("<") && firstLine.includes(",");
+}
+
 export default function Home() {
   const supabase = getSupabaseBrowserClient();
   const router = useRouter();
@@ -44,6 +51,7 @@ export default function Home() {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [datasetId, setDatasetId] = useState<string | null>(null);
   const [demoDatasetId, setDemoDatasetId] = useState<string | null>(null);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<AskResponse | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   // Gate the panels until we know the user + datasets (and finish any demo
@@ -67,14 +75,21 @@ export default function Home() {
 
       if (anon && existing.length === 0) {
         try {
+          // fetch() doesn't throw on 404 — a missing /sample.csv returns the
+          // HTML error page with 200-ish semantics. Validate before uploading so
+          // we never ingest an error page as a "CSV" (column000, column001, …).
           const res = await fetch("/sample.csv");
-          const file = new File([await res.blob()], "sample.csv", { type: "text/csv" });
+          const text = await res.text();
+          if (!res.ok || !looksLikeCsv(text)) {
+            throw new Error("sample is not a CSV");
+          }
+          const file = new File([text], "sample.csv", { type: "text/csv" });
           const uploaded = await upload(file);
           if (cancelled) return;
           addAndSelect(uploaded);
           setDemoDatasetId(uploaded.dataset_id);
         } catch {
-          // Demo load failed — fall through to the normal (empty) UI.
+          if (!cancelled) setDemoError("Couldn't load the sample dataset.");
         }
       }
       if (!cancelled) setBooting(false);
@@ -147,6 +162,11 @@ export default function Home() {
           </div>
         ) : (
           <>
+            {demoError && (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                {demoError}
+              </p>
+            )}
             <UploadPanel onUploaded={addAndSelect} />
             <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
             <QuestionBox

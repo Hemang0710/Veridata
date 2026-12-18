@@ -45,20 +45,21 @@ def _signing_key(token: str):
     return _jwk_client().get_signing_key_from_jwt(token).key
 
 
-def get_current_user_id(
+def get_verified_payload(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
-) -> str:
-    """Verify the Supabase access token and return its `sub` (the user id).
+) -> dict:
+    """Verify the Supabase access token and return its decoded claims.
 
-    Rejects an absent or invalid token with 401. The user id comes only from the
-    verified token — never from the request body.
+    Rejects an absent or invalid token with 401. Shared by the user-id and
+    is-anonymous dependencies; FastAPI caches it per request, so a request that
+    needs both still verifies the token only once.
     """
     if creds is None:
         raise HTTPException(status_code=401, detail="Missing bearer token")
 
     try:
         key = _signing_key(creds.credentials)
-        payload = jwt.decode(
+        return jwt.decode(
             creds.credentials,
             key,
             algorithms=_ALGORITHMS,
@@ -73,7 +74,16 @@ def get_current_user_id(
         logger.warning("Token rejected: %s (%s)", str(e), type(e).__name__)
         raise HTTPException(status_code=401, detail="Invalid token") from None
 
+
+def get_current_user_id(payload: dict = Depends(get_verified_payload)) -> str:
+    """The verified user id (`sub`). Comes only from the token, never the body."""
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="Token missing sub")
     return user_id
+
+
+def get_is_anonymous(payload: dict = Depends(get_verified_payload)) -> bool:
+    """Whether this is an anonymous (demo) user. Supabase sets the `is_anonymous`
+    claim on anonymous sessions; it is absent/false for a normal account."""
+    return bool(payload.get("is_anonymous", False))

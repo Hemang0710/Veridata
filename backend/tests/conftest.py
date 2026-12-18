@@ -26,7 +26,9 @@ class _FakeQuery:
         self._store = store
         self._table = table
         self._filters = {}
+        self._gte = None  # (column, value) for >= comparisons
         self._insert = None
+        self._delete = False
         self._single = False
         self._order = None  # (column, desc)
         self._limit = None
@@ -35,11 +37,19 @@ class _FakeQuery:
         self._insert = row
         return self
 
+    def delete(self):
+        self._delete = True
+        return self
+
     def select(self, *_cols):
         return self
 
     def eq(self, col, val):
         self._filters[col] = val
+        return self
+
+    def gte(self, col, val):
+        self._gte = (col, val)
         return self
 
     def single(self):
@@ -58,11 +68,20 @@ class _FakeQuery:
         if self._insert is not None:
             self._store.setdefault(self._table, []).append(self._insert)
             return SimpleNamespace(data=self._insert)
+        if self._delete:
+            matches = lambda r: all(r.get(k) == v for k, v in self._filters.items())  # noqa: E731
+            all_rows = self._store.get(self._table, [])
+            removed = [r for r in all_rows if matches(r)]
+            self._store[self._table] = [r for r in all_rows if not matches(r)]
+            return SimpleNamespace(data=removed)
         rows = [
             r
             for r in self._store.get(self._table, [])
             if all(r.get(k) == v for k, v in self._filters.items())
         ]
+        if self._gte:
+            col, val = self._gte
+            rows = [r for r in rows if r.get(col) is not None and r.get(col) >= val]
         if self._single:
             if not rows:  # mirrors PostgREST: .single() with no row is an APIError
                 raise APIError({"message": "no rows", "code": "PGRST116"})
@@ -85,6 +104,11 @@ class _FakeBucket:
 
     def download(self, path):
         return self._files[path]
+
+    def remove(self, paths):
+        for p in paths:
+            self._files.pop(p, None)
+        return SimpleNamespace(data=[])
 
 
 class FakeSupabase:

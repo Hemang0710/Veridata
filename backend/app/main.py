@@ -9,6 +9,7 @@ load_dotenv()  # before telemetry reads the environment
 import json  # noqa: E402
 import os  # noqa: E402
 import tempfile  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
 from uuid import uuid4  # noqa: E402
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile  # noqa: E402
@@ -17,7 +18,7 @@ from opentelemetry import trace  # noqa: E402
 from postgrest import APIError  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from .auth import get_current_user_id  # noqa: E402
+from .auth import get_current_user_id, get_is_anonymous  # noqa: E402
 from .ingest import IngestResult, ingest_csv  # noqa: E402
 from .llm import LLM, build_llm  # noqa: E402
 from .pipeline import PipelineRejected, answer_question  # noqa: E402
@@ -64,6 +65,13 @@ def get_verify_llm() -> LLM:
 class AskBody(BaseModel):
     dataset_id: str
     question: str
+
+
+def _daily_cap(is_anonymous: bool) -> int:
+    """Per-user daily /ask cap that protects the public demo's model quota.
+    Anonymous demo users get a lower cap than signed-in accounts. Env-configurable."""
+    env, default = ("DEMO_DAILY_CAP", "15") if is_anonymous else ("USER_DAILY_CAP", "50")
+    return int(os.getenv(env, default))
 
 
 def _ingest_bytes(csv_bytes: bytes) -> IngestResult:
@@ -138,6 +146,7 @@ async def upload(
 def ask(
     body: AskBody,
     user_id: str = Depends(get_current_user_id),
+    is_anonymous: bool = Depends(get_is_anonymous),
     llm: LLM = Depends(get_llm),
     verify_llm: LLM = Depends(get_verify_llm),
 ):
@@ -147,6 +156,25 @@ def ask(
     guard rejects (400). The judge is advisory, never a gate.
     """
     client = supa()
+
+    # Rate limit before any model call, so a capped user spends no LLM quota
+    # (protects the demo's Groq budget). Count this user's runs in the last 24h.
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    recent = (
+        client.table("query_runs")
+        .select("id")
+        .eq("user_id", user_id)
+        .gte("created_at", cutoff)
+        .execute()
+        .data
+        or []
+    )
+    if len(recent) >= _daily_cap(is_anonymous):
+        raise HTTPException(
+            status_code=429,
+            detail="Daily question limit reached — try again tomorrow.",
+        )
+
     # Always scope by user_id: the service key bypasses RLS, so ownership is
     # enforced here. .single() raises when no such row exists for this user.
     try:
@@ -218,6 +246,39 @@ def list_datasets(user_id: str = Depends(get_current_user_id)):
         .execute()
     )
     return resp.data or []
+
+
+@app.delete("/datasets/{dataset_id}")
+def delete_dataset(dataset_id: str, user_id: str = Depends(get_current_user_id)):
+    """Delete a user's dataset: its query_runs, storage file, and the datasets row.
+
+    Scoped by user_id (the service key bypasses RLS). 404 if the dataset isn't
+    owned by this user. Deletes children (query_runs) before the parent row to
+    respect the foreign key.
+    """
+    client = supa()
+    try:
+        dataset = (
+            client.table("datasets")
+            .select("storage_path")
+            .eq("id", dataset_id)
+            .eq("user_id", user_id)
+            .single()
+            .execute()
+            .data
+        )
+    except APIError:
+        dataset = None
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    client.table("query_runs").delete().eq("user_id", user_id).eq(
+        "dataset_id", dataset_id
+    ).execute()
+    client.storage.from_(bucket_name()).remove([dataset["storage_path"]])
+    client.table("datasets").delete().eq("id", dataset_id).eq("user_id", user_id).execute()
+
+    return {"status": "deleted"}
 
 
 @app.get("/history")

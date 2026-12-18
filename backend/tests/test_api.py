@@ -1,10 +1,11 @@
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth import get_current_user_id
-from app.llm import MockLLM
+from app.auth import get_current_user_id, get_is_anonymous
+from app.llm import LLM, LLMResponse, MockLLM
 from app.main import app, get_llm, get_verify_llm
 
 SAMPLE = Path(__file__).parent / "data" / "sample.csv"
@@ -15,9 +16,26 @@ def client(tmp_path, monkeypatch, fake_supa):
     monkeypatch.setenv("VERIDATA_RUN_RECORDS_DIR", str(tmp_path))
     # These tests exercise the pipeline, not auth — bypass the token gate.
     app.dependency_overrides[get_current_user_id] = lambda: "test-user"
+    app.dependency_overrides[get_is_anonymous] = lambda: False  # signed-in by default
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+class _BoomLLM(LLM):
+    """Fails if generate() is ever reached — proves a capped request skips the model."""
+
+    def _generate(self, prompt: str) -> LLMResponse:
+        raise AssertionError("LLM must not be called when the user is over the daily cap")
+
+
+def _recent_runs(n, user="test-user"):
+    """n query_runs for `user`, all timestamped now (inside the 24h window)."""
+    now = datetime.now(timezone.utc).isoformat()
+    return [
+        {"id": f"run-{i}", "user_id": user, "dataset_id": "d", "question": "q", "created_at": now}
+        for i in range(n)
+    ]
 
 
 def _upload(client):
@@ -179,3 +197,99 @@ def test_history_lists_only_users_rows_and_filters_by_dataset(client, fake_supa)
 
     filtered = client.get("/history", params={"dataset_id": "a"}).json()
     assert [r["id"] for r in filtered] == ["3", "1"]  # dataset a only, newest first
+
+
+# --- Per-user daily rate limit on /ask (protects the demo's model quota) ---
+
+
+def test_ask_under_cap_is_allowed(client, fake_supa):
+    app.dependency_overrides[get_llm] = lambda: MockLLM("SELECT count(*) AS n FROM data")
+    app.dependency_overrides[get_verify_llm] = lambda: MockLLM(
+        responses=["SELECT count(*) AS n FROM data", "VERDICT: yes"]
+    )
+    dataset_id = _upload(client).json()["dataset_id"]
+    fake_supa.tables["query_runs"] = _recent_runs(3)  # well under the 50/day user cap
+    assert _ask(client, dataset_id, "how many rows?").status_code == 200
+
+
+def test_ask_at_cap_returns_429_and_skips_llm(client, fake_supa):
+    app.dependency_overrides[get_llm] = lambda: _BoomLLM()
+    app.dependency_overrides[get_verify_llm] = lambda: _BoomLLM()
+    dataset_id = _upload(client).json()["dataset_id"]
+    fake_supa.tables["query_runs"] = _recent_runs(50)  # at the 50/day user cap
+    resp = _ask(client, dataset_id, "how many rows?")
+    assert resp.status_code == 429
+    assert "limit reached" in resp.json()["detail"].lower()
+    # Rejected before the pipeline: no new run written, and _BoomLLM never fired.
+    assert len(fake_supa.tables["query_runs"]) == 50
+
+
+def test_ask_anonymous_user_has_lower_cap(client, fake_supa):
+    app.dependency_overrides[get_is_anonymous] = lambda: True
+    app.dependency_overrides[get_llm] = lambda: _BoomLLM()
+    app.dependency_overrides[get_verify_llm] = lambda: _BoomLLM()
+    dataset_id = _upload(client).json()["dataset_id"]
+    # 15 runs: fine for a signed-in user (50) but at the anonymous demo cap (15).
+    fake_supa.tables["query_runs"] = _recent_runs(15)
+    assert _ask(client, dataset_id, "how many rows?").status_code == 429
+
+
+def test_ask_cap_is_env_configurable(client, fake_supa, monkeypatch):
+    monkeypatch.setenv("USER_DAILY_CAP", "2")
+    app.dependency_overrides[get_llm] = lambda: _BoomLLM()
+    app.dependency_overrides[get_verify_llm] = lambda: _BoomLLM()
+    dataset_id = _upload(client).json()["dataset_id"]
+    fake_supa.tables["query_runs"] = _recent_runs(2)  # at the lowered cap
+    assert _ask(client, dataset_id, "x").status_code == 429
+
+
+def test_ask_ignores_runs_older_than_24h(client, fake_supa):
+    app.dependency_overrides[get_llm] = lambda: MockLLM("SELECT count(*) AS n FROM data")
+    app.dependency_overrides[get_verify_llm] = lambda: MockLLM(
+        responses=["SELECT count(*) AS n FROM data", "VERDICT: yes"]
+    )
+    dataset_id = _upload(client).json()["dataset_id"]
+    old = "2000-01-01T00:00:00+00:00"
+    fake_supa.tables["query_runs"] = [
+        {
+            "id": f"old-{i}",
+            "user_id": "test-user",
+            "dataset_id": "d",
+            "question": "q",
+            "created_at": old,
+        }
+        for i in range(99)
+    ]
+    # 99 runs, but all outside the 24h window → they don't count against today.
+    assert _ask(client, dataset_id, "how many rows?").status_code == 200
+
+
+# --- DELETE /datasets/{id} ---
+
+
+def test_delete_dataset_removes_row_query_runs_and_storage(client, fake_supa):
+    dataset_id = _upload(client).json()["dataset_id"]
+    fake_supa.tables["query_runs"] = [
+        {"id": "qr1", "user_id": "test-user", "dataset_id": dataset_id, "question": "q"},
+        {"id": "qr2", "user_id": "test-user", "dataset_id": "other", "question": "q2"},
+    ]
+    assert fake_supa.files  # the upload wrote the CSV to storage
+
+    resp = client.delete(f"/datasets/{dataset_id}")
+    assert resp.status_code == 200
+
+    # datasets row gone, storage file gone, this dataset's query_runs gone (others kept).
+    assert all(d["id"] != dataset_id for d in fake_supa.tables.get("datasets", []))
+    assert fake_supa.files == {}
+    assert [r["id"] for r in fake_supa.tables["query_runs"]] == ["qr2"]
+
+
+def test_delete_other_users_dataset_returns_404(client, fake_supa):
+    dataset_id = _upload(client).json()["dataset_id"]  # owned by test-user
+    app.dependency_overrides[get_current_user_id] = lambda: "intruder"
+
+    resp = client.delete(f"/datasets/{dataset_id}")
+    assert resp.status_code == 404
+    # Nothing was deleted: the row and the storage file are untouched.
+    assert any(d["id"] == dataset_id for d in fake_supa.tables["datasets"])
+    assert fake_supa.files

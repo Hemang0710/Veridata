@@ -17,6 +17,7 @@ import HistoryPanel from "@/components/HistoryPanel";
 import QuestionBox from "@/components/QuestionBox";
 import UploadPanel from "@/components/UploadPanel";
 import {
+  deleteDataset,
   listDatasets,
   upload,
   type AskResponse,
@@ -101,6 +102,17 @@ export default function Home() {
     setHistoryRefresh((k) => k + 1); // a new run just landed — refresh history
   }
 
+  // Delete a dataset, then drop it from the list. If it was selected, clear the
+  // selection and the shown answer. Throws on failure for DatasetList to display.
+  async function handleDelete(id: string) {
+    await deleteDataset(id);
+    setDatasets((prev) => prev.filter((d) => d.id !== id));
+    if (id === datasetId) {
+      setDatasetId(null);
+      setAnswer(null);
+    }
+  }
+
   async function logout() {
     await supabase.auth.signOut();
     router.push("/login");
@@ -148,7 +160,12 @@ export default function Home() {
         ) : (
           <>
             <UploadPanel onUploaded={addAndSelect} />
-            <DatasetList datasets={datasets} selectedId={datasetId} onSelect={setDatasetId} />
+            <DatasetList
+              datasets={datasets}
+              selectedId={datasetId}
+              onSelect={setDatasetId}
+              onDelete={handleDelete}
+            />
             <QuestionBox
               key={datasetId ?? "none"}
               datasetId={datasetId}

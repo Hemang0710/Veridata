@@ -178,6 +178,11 @@ export function listDatasets(): Promise<Dataset[]> {
   return request<Dataset[]>("/datasets", { method: "GET" });
 }
 
+/** Delete a saved dataset: its storage file, query runs, and the row. */
+export function deleteDataset(datasetId: string): Promise<{ status: string }> {
+  return request(`/datasets/${encodeURIComponent(datasetId)}`, { method: "DELETE" });
+}
+
 /** The current user's recent questions, optionally filtered to one dataset. */
 export function listHistory(datasetId?: string): Promise<HistoryItem[]> {
   const qs = datasetId ? `?dataset_id=${encodeURIComponent(datasetId)}` : "";

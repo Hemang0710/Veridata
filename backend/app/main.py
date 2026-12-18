@@ -250,11 +250,12 @@ def list_datasets(user_id: str = Depends(get_current_user_id)):
 
 @app.delete("/datasets/{dataset_id}")
 def delete_dataset(dataset_id: str, user_id: str = Depends(get_current_user_id)):
-    """Delete a user's dataset: its query_runs, storage file, and the datasets row.
+    """Delete a user's dataset: its storage file and the datasets row.
 
-    Scoped by user_id (the service key bypasses RLS). 404 if the dataset isn't
-    owned by this user. Deletes children (query_runs) before the parent row to
-    respect the foreign key.
+    The query_runs rows are removed by the `on delete cascade` foreign key in the
+    same transaction as the row delete, so the database side is atomic — no
+    explicit child delete, no half-deleted state. Scoped by user_id (the service
+    key bypasses RLS); 404 if the dataset isn't owned by this user.
     """
     client = supa()
     try:
@@ -272,10 +273,10 @@ def delete_dataset(dataset_id: str, user_id: str = Depends(get_current_user_id))
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
-    client.table("query_runs").delete().eq("user_id", user_id).eq(
-        "dataset_id", dataset_id
-    ).execute()
-    client.storage.from_(bucket_name()).remove([dataset["storage_path"]])
+    # Storage first: if it fails nothing in the DB changed and the user can retry.
+    # Then one row delete — query_runs cascade with it atomically (see the FK).
+    if dataset.get("storage_path"):
+        client.storage.from_(bucket_name()).remove([dataset["storage_path"]])
     client.table("datasets").delete().eq("id", dataset_id).eq("user_id", user_id).execute()
 
     return {"status": "deleted"}

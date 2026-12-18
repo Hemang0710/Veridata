@@ -73,6 +73,13 @@ class _FakeQuery:
             all_rows = self._store.get(self._table, [])
             removed = [r for r in all_rows if matches(r)]
             self._store[self._table] = [r for r in all_rows if not matches(r)]
+            # Model the ON DELETE CASCADE from query_runs.dataset_id -> datasets.id,
+            # so deleting a datasets row also drops its query_runs (as Postgres does).
+            if self._table == "datasets":
+                gone = {r.get("id") for r in removed}
+                self._store["query_runs"] = [
+                    r for r in self._store.get("query_runs", []) if r.get("dataset_id") not in gone
+                ]
             return SimpleNamespace(data=removed)
         rows = [
             r
